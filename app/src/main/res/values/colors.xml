@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="labmate_navy">#FF082338</color>
+    <color name="labmate_navy_deep">#FF051829</color>
+    <color name="labmate_teal">#FF0D9488</color>
+    <color name="labmate_cyan">#FF22D3EE</color>
+    <color name="lab_blue_primary">#FF0A5CA8</color>
+    <color name="lab_blue_deep">#FF082338</color>
+    <color name="lab_teal_accent">#FF007F73</color>
+    <color name="lab_surface_light">#FFF3F7FB</color>
+    <color name="lab_surface_dark">#FF091522</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="black">#FF000000</color>
+</resources>

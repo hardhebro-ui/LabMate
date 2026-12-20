@@ -1,0 +1,91 @@
+<resources>
+    <string name="app_name">LabMate</string>
+    <string name="app_full_identity">LabMate – Medical Laboratory Tools</string>
+    <string name="app_tagline">Your Smart Laboratory Companion</string>
+    <string name="app_subtitle">PT/INR Calculator</string>
+    <string name="offline_badge">100% Offline</string>
+    <string name="brand_icon_cd">LabMate application icon</string>
+    <string name="info_content_description">Formula and reference information</string>
+    <string name="theme_toggle_light">Switch to light theme</string>
+    <string name="theme_toggle_dark">Switch to dark theme</string>
+
+    <!-- Stopwatch -->
+    <string name="stopwatch_section_title">COAGULATION STOPWATCH</string>
+    <string name="stopwatch_status_ready">READY</string>
+    <string name="stopwatch_status_running">TIMING</string>
+    <string name="stopwatch_status_captured">CAPTURED</string>
+    <string name="stopwatch_unit_seconds">s</string>
+    <string name="stopwatch_hint_ready">Tap Start to begin timing; Stop auto-fills Patient PT.</string>
+    <string name="stopwatch_hint_running">Monotonic timer active — accurate in background or screen off.</string>
+    <string name="stopwatch_hint_captured">Time transferred to Patient PT and calculated instantly.</string>
+    <string name="btn_start">Start</string>
+    <string name="btn_stop_calculate">Stop &amp; Calculate</string>
+    <string name="btn_reset_timer">Reset</string>
+    <string name="stopwatch_elapsed_cd">Elapsed time %1$s seconds</string>
+
+    <!-- Results -->
+    <string name="results_section_title">CALCULATED RESULTS</string>
+    <string name="results_precision_tag">9 DECIMALS</string>
+    <string name="ratio_label">Prothrombin Ratio</string>
+    <string name="ratio_short_formula">Patient PT ÷ Control PT</string>
+    <string name="inr_label">INR</string>
+    <string name="inr_full_name">International Normalized Ratio</string>
+    <string name="inr_short_formula">(Ratio) ^ ISI</string>
+    <string name="result_placeholder">0.000000000</string>
+    <string name="result_waiting_hint">Start stopwatch or enter Patient PT</string>
+    <string name="result_invalid_hint">Enter valid positive parameters</string>
+    <string name="copy_ratio_cd">Copy Prothrombin Ratio</string>
+    <string name="copy_inr_cd">Copy INR</string>
+    <string name="copied_ratio_msg">Prothrombin Ratio copied</string>
+    <string name="copied_inr_msg">INR copied</string>
+    <string name="copied_both_msg">Both results copied</string>
+    <string name="btn_copy_both">Copy Both</string>
+    <string name="btn_new_test">New Test / Clear</string>
+
+    <!-- Parameters -->
+    <string name="parameters_section_title">TEST PARAMETERS</string>
+    <string name="label_patient_pt">Patient Prothrombin Time (PT)</string>
+    <string name="label_control_pt">Control Prothrombin Time</string>
+    <string name="label_isi_value">ISI Value</string>
+    <string name="hint_patient_pt">e.g. 14.000</string>
+    <string name="hint_control_pt">Default 14</string>
+    <string name="hint_isi_value">Default 1.1</string>
+    <string name="unit_sec">sec</string>
+    <string name="unit_isi">ISI</string>
+    <string name="source_stopwatch">From Stopwatch</string>
+    <string name="source_manual">Manual Entry</string>
+    <string name="btn_restore_defaults">Restore Defaults (14 s / 1.1)</string>
+    <string name="btn_defaults_active">Defaults Active</string>
+    <string name="clear_patient_pt_cd">Clear Patient PT</string>
+
+    <!-- Validation Errors -->
+    <string name="error_invalid_number">Enter a valid number</string>
+    <string name="error_positive_required">Value must be greater than 0</string>
+    <string name="error_division_by_zero">Control PT cannot be 0 (division by zero)</string>
+    <string name="error_overflow">Result exceeds valid numeric range</string>
+
+    <!-- Formula Breakdown -->
+    <string name="formula_section_title">LIVE CALCULATION TRACE</string>
+    <string name="formula_ratio_step">Ratio = %1$s ÷ %2$s = %3$s</string>
+    <string name="formula_inr_step">INR = (%1$s) ^ %2$s = %3$s</string>
+    <string name="formula_waiting">Awaiting valid Patient PT, Control PT, and ISI values.</string>
+
+    <!-- Info Sheet -->
+    <string name="info_sheet_title">LabMate</string>
+    <string name="info_sheet_subtitle">LabMate – Medical Laboratory Tools</string>
+    <string name="info_formula_heading">Exact Calculation Logic</string>
+    <string name="info_formula_1">Prothrombin Ratio = Patient PT ÷ Control PT</string>
+    <string name="info_formula_2">INR = (Prothrombin Ratio) ^ ISI</string>
+    <string name="info_formula_note">Both values are computed locally using IEEE-754 double-precision floating-point arithmetic and formatted strictly to 9 decimal places.</string>
+    <string name="info_defaults_heading">Preserved Default Parameters</string>
+    <string name="info_defaults_body">Control Prothrombin Time defaults to 14 seconds and ISI defaults to 1.1. Any edits are stored locally on-device and retained across test resets and app restarts.</string>
+    <string name="info_timing_heading">Background-Accurate Timing</string>
+    <string name="info_timing_body">Uses Android\'s monotonic elapsed-realtime clock so stopwatch precision is unaffected by screen lock, backgrounding, or system clock changes.</string>
+    <string name="info_privacy_heading">Offline &amp; Zero Permissions</string>
+    <string name="info_privacy_body">No internet permission, no accounts, no analytics, and no advertisements. All measurements and calculations remain exclusively on this device.</string>
+    <string name="info_disclaimer">Laboratory reference calculation utility. Always verify reagent-specific ISI and Mean Normal PT (Control PT) per institutional protocol.</string>
+    <string name="btn_close">Done</string>
+
+    <!-- Splash -->
+    <string name="splash_module_label">MEDICAL LABORATORY TOOLS</string>
+</resources>

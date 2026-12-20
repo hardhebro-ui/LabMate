@@ -1,0 +1,6 @@
+{
+  "name": "LabMate",
+  "description": "LabMate – Medical Laboratory Tools. Your Smart Laboratory Companion with an offline PT/INR calculator, monotonic stopwatch, and 9-decimal precision.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
