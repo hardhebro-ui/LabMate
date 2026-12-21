@@ -274,6 +274,13 @@ jobs:
             exit 1
           fi
 
+          if ! keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+            echo "ERROR: debug.keystore is invalid or incomplete (could not read alias 'androiddebugkey' with password 'android'). Make sure you copied the FULL base64 string into the DEBUG_KEYSTORE_BASE64 GitHub secret with no extra text or missing characters."
+            rm -f debug.keystore
+            exit 1
+          fi
+          echo "Verified debug.keystore integrity (alias: androiddebugkey)"
+
       - name: Build Debug APK with automatic version
         env:
           NEXT_VERSION_CODE: ${{ steps.version.outputs.NEXT_VERSION_CODE }}
