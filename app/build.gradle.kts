@@ -16,8 +16,10 @@ android {
     applicationId = "com.aistudio.labmetric.nzqptk"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    val ciVersionCode = (project.findProperty("labmateVersionCode") as String?)?.toIntOrNull()?.takeIf { it > 0 }
+    val ciVersionName = (project.findProperty("labmateVersionName") as String?)?.trim()?.takeIf { it.isNotEmpty() }
+    versionCode = ciVersionCode ?: 1
+    versionName = ciVersionName ?: "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -102,6 +104,7 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
+  implementation(libs.androidx.work.runtime.ktx)
   // implementation(libs.androidx.navigation.compose)
   // implementation(libs.androidx.room.ktx)
   // implementation(libs.androidx.room.runtime)

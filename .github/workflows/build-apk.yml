@@ -1,21 +1,217 @@
-name: Build LabMate APK
+name: Build & Auto-Release LabMate APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: labmate-main-release
+  cancel-in-progress: false
 
 jobs:
-  build-debug-apk:
-    name: Build Installable Debug APK
+  build-and-release:
+    name: Build, Verify & Publish LabMate Release
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute next automatic version & check duplicates
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_APP_ID: com.aistudio.labmetric.nzqptk
+          COMMIT_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          APP_ID="$(grep -E '^\s*applicationId\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          if [ "$APP_ID" != "$EXPECTED_APP_ID" ]; then
+            echo "ERROR: applicationId mismatch. Expected $EXPECTED_APP_ID, got $APP_ID"
+            exit 1
+          fi
+
+          BASE_VC="$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n1 | grep -oE '[0-9]+' | tail -n1 || echo 1)"
+          BASE_VN="$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/' || true)"
+          if [ -z "$BASE_VC" ]; then BASE_VC=1; fi
+          if [ -z "$BASE_VN" ] || [[ "$BASE_VN" == *ciVersionName* ]]; then BASE_VN="1.0.0"; fi
+
+          RELEASES_FILE="$(mktemp)"
+          TAGS_FILE="$(mktemp)"
+          trap 'rm -f "$RELEASES_FILE" "$TAGS_FILE"' EXIT
+
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" >"$RELEASES_FILE" 2>/dev/null || echo '[]' >"$RELEASES_FILE"
+          git tag --list 'v*' >"$TAGS_FILE" 2>/dev/null || true
+
+          # Compute release metadata safely via Python (reads commit history & existing releases)
+          LATEST_MSG="$(git log -1 --pretty=%B "$COMMIT_SHA" || true)"
+          RESULT_FILE="$(mktemp)"
+          trap 'rm -f "$RELEASES_FILE" "$TAGS_FILE" "$RESULT_FILE"' EXIT
+
+          RELEASES_FILE="$RELEASES_FILE" \
+          TAGS_FILE="$TAGS_FILE" \
+          BASE_VC="$BASE_VC" \
+          BASE_VN="$BASE_VN" \
+          LATEST_MSG="$LATEST_MSG" \
+          COMMIT_SHA="$COMMIT_SHA" \
+          EVENT_NAME="$EVENT_NAME" \
+          RESULT_FILE="$RESULT_FILE" \
+          python3 - <<'PY'
+          import json, os, re, subprocess, urllib.request
+
+          with open(os.environ["RELEASES_FILE"], "r", encoding="utf-8") as f:
+              raw = f.read().strip()
+
+          # gh api --paginate may concatenate multiple JSON arrays back-to-back
+          releases = []
+          decoder = json.JSONDecoder()
+          idx = 0
+          while idx < len(raw):
+              while idx < len(raw) and raw[idx].isspace():
+                  idx += 1
+              if idx >= len(raw):
+                  break
+              try:
+                  obj, next_idx = decoder.raw_decode(raw, idx)
+                  if isinstance(obj, list):
+                      releases.extend(obj)
+                  elif isinstance(obj, dict) and obj.get("message") != "Not Found":
+                      releases.append(obj)
+                  idx = next_idx
+              except Exception:
+                  break
+
+          with open(os.environ["TAGS_FILE"], "r", encoding="utf-8") as f:
+              existing_tags = {line.strip() for line in f if line.strip()}
+          for r in releases:
+              t = (r.get("tag_name") or "").strip()
+              if t:
+                  existing_tags.add(t)
+
+          commit_sha = os.environ["COMMIT_SHA"]
+          event_name = os.environ["EVENT_NAME"]
+
+          # Prevent duplicate release for the exact same commit SHA
+          already_released = False
+          if event_name != "workflow_dispatch":
+              for r in releases:
+                  if not r.get("draft") and (r.get("target_commitish") or "") == commit_sha:
+                      already_released = True
+                      break
+
+          # Gather highest versionCode and latest semver tag
+          token = os.environ.get("GH_TOKEN", "")
+          max_vc = int(os.environ.get("BASE_VC", "1") or "1")
+          latest_tag = ""
+          latest_commit = ""
+          latest_semver = None
+
+          def parse_semver(tag):
+              m = re.match(r'^v?(\d+)\.(\d+)(?:\.(\d+))?$', (tag or "").strip())
+              if not m:
+                  return None
+              return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0))
+
+          # Sort releases by published_at/created_at descending
+          published = [r for r in releases if not r.get("draft")]
+          published.sort(key=lambda r: r.get("published_at") or r.get("created_at") or "", reverse=True)
+
+          for r in published:
+              # Check versionCode from update-metadata.json asset first
+              found_vc = None
+              for asset in r.get("assets", []):
+                  if (asset.get("name") or "").lower() == "update-metadata.json":
+                      api_url = asset.get("url") or ""
+                      if api_url:
+                          headers = {
+                              "Accept": "application/octet-stream",
+                              "User-Agent": "LabMate-AutoRelease",
+                          }
+                          if token:
+                              headers["Authorization"] = f"Bearer {token}"
+                          req = urllib.request.Request(api_url, headers=headers)
+                          try:
+                              with urllib.request.urlopen(req, timeout=15) as resp:
+                                  meta = json.loads(resp.read().decode("utf-8"))
+                                  val = int(meta.get("versionCode", 0))
+                                  if val > 0:
+                                      found_vc = val
+                                      break
+                          except Exception:
+                              pass
+              if found_vc is None:
+                  body = r.get("body") or ""
+                  m = re.search(r'(?i)version[_\s-]?code\s*[:=]\s*(\d+)', body)
+                  if m:
+                      found_vc = int(m.group(1))
+              if found_vc is not None and found_vc > max_vc:
+                  max_vc = found_vc
+
+              sv = parse_semver(r.get("tag_name") or "")
+              if sv is not None and (latest_semver is None or sv > latest_semver):
+                  latest_semver = sv
+                  latest_tag = (r.get("tag_name") or "").strip()
+                  latest_commit = (r.get("target_commitish") or "").strip()
+
+          # Always strictly increment versionCode over max previous / base
+          next_vc = max_vc + 1
+
+          # Determine commit range since previous release for smart semver bump
+          commit_subjects = ""
+          if latest_commit:
+              res = subprocess.run(
+                  ["git", "log", f"{latest_commit}..{commit_sha}", "--pretty=format:%s%n%b", "--no-merges"],
+                  capture_output=True, text=True, check=False,
+              )
+              if res.returncode == 0:
+                  commit_subjects = res.stdout
+          if not commit_subjects:
+              commit_subjects = os.environ.get("LATEST_MSG", "")
+
+          # Base semver from latest release (or app/build.gradle.kts default)
+          if latest_semver is None:
+              latest_semver = parse_semver(os.environ.get("BASE_VN", "1.0.0")) or (1, 0, 0)
+
+          major, minor, patch = latest_semver
+          lower_msgs = commit_subjects.lower()
+          if "breaking change" in lower_msgs or re.search(r'(?m)^[a-z]+(\([^)]*\))?!:', commit_subjects):
+              major, minor, patch = major + 1, 0, 0
+          elif re.search(r'(?m)^feat(\([^)]*\))?:', commit_subjects) or "[minor]" in lower_msgs:
+              minor, patch = minor + 1, 0
+          else:
+              patch += 1
+
+          # Ensure unique tag never collides with an existing tag or release
+          while f"v{major}.{minor}.{patch}" in existing_tags:
+              patch += 1
+
+          next_vn = f"{major}.{minor}.{patch}"
+          next_tag = f"v{next_vn}"
+
+          out = {
+              "ALREADY_RELEASED": "true" if already_released else "false",
+              "APP_ID": os.environ["EXPECTED_APP_ID"],
+              "NEXT_VERSION_CODE": str(next_vc),
+              "NEXT_VERSION_NAME": next_vn,
+              "NEXT_TAG": next_tag,
+              "APK_NAME": f"LabMate-v{next_vn}.apk",
+              "PREV_COMMIT": latest_commit,
+              "PREV_TAG": latest_tag,
+          }
+          with open(os.environ["RESULT_FILE"], "w", encoding="utf-8") as f:
+              for k, v in out.items():
+                  f.write(f"{k}={v}\n")
+          PY
+
+          cat "$RESULT_FILE" >> "$GITHUB_OUTPUT"
+          echo "--- Computed release plan ---"
+          cat "$RESULT_FILE"
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -34,7 +230,7 @@ jobs:
             SDKMANAGER="$(command -v sdkmanager || true)"
           fi
           if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager not found under $SDK_ROOT"
+            echo "ERROR: sdkmanager not found under $SDK_ROOT"
             exit 1
           fi
 
@@ -50,33 +246,141 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Prepare debug signing keystore
+      - name: Prepare shared debug signing keystore
         run: |
           if [ -f debug.keystore ]; then
             echo "Using existing debug.keystore"
           elif [ -f debug.keystore.base64 ]; then
             tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
-            echo "Decoded debug.keystore from debug.keystore.base64"
+            echo "Decoded shared debug.keystore"
           else
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-            echo "Generated fallback debug.keystore"
+            echo "ERROR: Shared debug.keystore or debug.keystore.base64 not found. Refusing to regenerate signing key."
+            exit 1
           fi
 
-      - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Build Debug APK with automatic version
+        env:
+          NEXT_VERSION_CODE: ${{ steps.version.outputs.NEXT_VERSION_CODE }}
+          NEXT_VERSION_NAME: ${{ steps.version.outputs.NEXT_VERSION_NAME }}
+        run: |
+          gradle :app:assembleDebug \
+            -PlabmateVersionCode="$NEXT_VERSION_CODE" \
+            -PlabmateVersionName="$NEXT_VERSION_NAME" \
+            --no-daemon --stacktrace
 
-      - name: Upload LabMate APK
+      - name: Verify compiled APK metadata and prepare release assets
+        id: assets
+        env:
+          APP_ID: ${{ steps.version.outputs.APP_ID }}
+          NEXT_VERSION_CODE: ${{ steps.version.outputs.NEXT_VERSION_CODE }}
+          NEXT_VERSION_NAME: ${{ steps.version.outputs.NEXT_VERSION_NAME }}
+          APK_NAME: ${{ steps.version.outputs.APK_NAME }}
+        run: |
+          SRC_APK="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$SRC_APK" ]; then
+            echo "ERROR: Built APK not found at $SRC_APK"
+            exit 1
+          fi
+
+          # Verify actual compiled binary metadata using aapt2 when available
+          AAPT2="$(ls -1d "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$AAPT2" ]; then
+            BADGING="$("$AAPT2" dump badging "$SRC_APK" | head -n 5)"
+            echo "$BADGING"
+            if ! printf '%s' "$BADGING" | grep -q "name='${APP_ID}'"; then
+              echo "ERROR: Compiled APK package name does not match $APP_ID"
+              exit 1
+            fi
+            if ! printf '%s' "$BADGING" | grep -q "versionCode='${NEXT_VERSION_CODE}'"; then
+              echo "ERROR: Compiled APK versionCode does not match $NEXT_VERSION_CODE"
+              exit 1
+            fi
+            if ! printf '%s' "$BADGING" | grep -q "versionName='${NEXT_VERSION_NAME}'"; then
+              echo "ERROR: Compiled APK versionName does not match $NEXT_VERSION_NAME"
+              exit 1
+            fi
+          fi
+
+          OUT_DIR="release-assets"
+          mkdir -p "$OUT_DIR"
+          cp "$SRC_APK" "$OUT_DIR/$APK_NAME"
+
+          SHA256="$(sha256sum "$OUT_DIR/$APK_NAME" | awk '{print $1}')"
+          printf '%s  %s\n' "$SHA256" "$APK_NAME" > "$OUT_DIR/SHA256SUMS.txt"
+
+          PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          export SHA256 PUBLISHED_AT OUT_DIR
+          python3 - <<'PY'
+          import json, os
+
+          meta = {
+              "packageName": os.environ["APP_ID"],
+              "versionCode": int(os.environ["NEXT_VERSION_CODE"]),
+              "versionName": os.environ["NEXT_VERSION_NAME"],
+              "apkFileName": os.environ["APK_NAME"],
+              "sha256": os.environ["SHA256"],
+              "publishedAt": os.environ["PUBLISHED_AT"],
+          }
+          with open(os.path.join(os.environ["OUT_DIR"], "update-metadata.json"), "w", encoding="utf-8") as f:
+              json.dump(meta, f, indent=2)
+          PY
+
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "Verified & prepared $APK_NAME (versionCode=$NEXT_VERSION_CODE)"
+
+      - name: Upload LabMate APK artifact (30-day retention)
         uses: actions/upload-artifact@v4
         with:
           name: LabMate-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: release-assets/*
           if-no-files-found: error
           retention-days: 30
+
+      - name: Generate release notes from commits
+        if: steps.version.outputs.ALREADY_RELEASED != 'true'
+        env:
+          NEXT_VERSION_CODE: ${{ steps.version.outputs.NEXT_VERSION_CODE }}
+          NEXT_VERSION_NAME: ${{ steps.version.outputs.NEXT_VERSION_NAME }}
+          APK_NAME: ${{ steps.version.outputs.APK_NAME }}
+          SHA256: ${{ steps.assets.outputs.sha256 }}
+          PREV_COMMIT: ${{ steps.version.outputs.PREV_COMMIT }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          NOTES_FILE="release-assets/RELEASE_NOTES.md"
+          {
+            echo "## LabMate v${NEXT_VERSION_NAME}"
+            echo ""
+            echo "versionCode: ${NEXT_VERSION_CODE}"
+            echo "SHA-256: \`${SHA256}\`"
+            echo "Asset: \`${APK_NAME}\`"
+            echo ""
+            echo "### What's Changed"
+            if [ -n "$PREV_COMMIT" ] && git cat-file -e "${PREV_COMMIT}^{commit}" 2>/dev/null; then
+              git log "${PREV_COMMIT}..${COMMIT_SHA}" --pretty=format:"- %s" --no-merges || echo "- Maintenance and stability improvements"
+            else
+              git log -n 15 --pretty=format:"- %s" --no-merges || echo "- Automated LabMate release"
+            fi
+            echo ""
+            echo ""
+            echo "### Upgrade Notes"
+            echo "Your saved Control PT, ISI, and update settings are preserved automatically when installing over the existing LabMate app."
+          } > "$NOTES_FILE"
+
+      - name: Publish GitHub Release automatically
+        if: steps.version.outputs.ALREADY_RELEASED != 'true'
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.version.outputs.NEXT_TAG }}
+          target_commitish: ${{ github.sha }}
+          name: "LabMate v${{ steps.version.outputs.NEXT_VERSION_NAME }}"
+          body_path: release-assets/RELEASE_NOTES.md
+          draft: false
+          prerelease: false
+          make_latest: 'true'
+          fail_on_unmatched_files: true
+          files: |
+            release-assets/${{ steps.version.outputs.APK_NAME }}
+            release-assets/SHA256SUMS.txt
+            release-assets/update-metadata.json

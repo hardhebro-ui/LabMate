@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -83,6 +85,8 @@ fun LabMetricScreen(
     onRestoreDefaults: () -> Unit,
     onToggleTheme: () -> Unit,
     onShowInfoSheet: (Boolean) -> Unit,
+    hasUpdateAvailable: Boolean = false,
+    onOpenSettings: () -> Unit = {},
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -219,6 +223,27 @@ fun LabMetricScreen(
                             contentDescription = stringResource(R.string.info_content_description),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("settings_button"),
+                    ) {
+                        Box {
+                            Icon(
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = stringResource(R.string.settings_content_description),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (hasUpdateAvailable) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .align(Alignment.TopEnd)
+                                        .clip(CircleShape)
+                                        .background(labColors.timerActive),
+                                )
+                            }
+                        }
                     }
                 },
             )
